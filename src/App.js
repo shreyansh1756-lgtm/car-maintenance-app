@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Line } from "react-chartjs-2";
+import { getDueStatus, calculateHealth } from "./health";
 import {
   Chart as ChartJS,
   LineElement,
@@ -10,8 +11,22 @@ import {
 
 ChartJS.register(LineElement, CategoryScale, LinearScale, PointElement);
 
+const API_URL = process.env.REACT_APP_API_URL || "https://car-maintenance-app-ptbt.onrender.com";
+
+// Calls the API and turns error responses into readable messages.
+async function api(path, body) {
+  const res = await fetch(`${API_URL}${path}`, body && {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.details ? Object.values(data.details).join(". ") : data.error || "Request failed");
+  return data;
+}
+
 function App() {
-  const API_URL = "https://car-maintenance-app-ptbt.onrender.com";
+  const [error, setError] = useState("");
 
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
@@ -27,102 +42,57 @@ function App() {
 
   const [darkMode, setDarkMode] = useState(true);
 
-  // Fetch vehicles
-  const fetchVehicles = async () => {
-    const res = await fetch(`${API_URL}/vehicles`);
-    const data = await res.json();
-    setVehicles(data);
+  // Run an action and show any problem on the page
+  const attempt = async (action) => {
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      setError(e.message);
+    }
   };
 
   useEffect(() => {
-    fetchVehicles();
+    api("/vehicles").then(setVehicles).catch((e) => setError(e.message));
   }, []);
 
-  // Fetch maintenance when vehicle changes
+  // Load maintenance when the vehicle changes; ignore a slow reply for a vehicle no longer selected
   useEffect(() => {
-    if (selectedVehicle) {
-      fetchMaintenance(selectedVehicle._id);
-    }
+    if (!selectedVehicle) return undefined;
+    let current = true;
+    setMaintenance([]);
+    api(`/maintenance/${selectedVehicle._id}`)
+      .then((data) => current && setMaintenance(data))
+      .catch((e) => current && setError(e.message));
+    return () => {
+      current = false;
+    };
   }, [selectedVehicle]);
 
-  // Add vehicle
-  const addVehicle = async () => {
-    await fetch(`${API_URL}/addVehicle`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ brand, model, year, mileage }),
+  const addVehicle = () =>
+    attempt(async () => {
+      await api("/addVehicle", { brand, model, year, mileage });
+      setVehicles(await api("/vehicles"));
+      setBrand("");
+      setModel("");
+      setYear("");
+      setMileage("");
     });
 
-    fetchVehicles();
-    setBrand("");
-    setModel("");
-    setYear("");
-    setMileage("");
-  };
-
-  // Fetch maintenance
-  const fetchMaintenance = async (vehicleId) => {
-    const res = await fetch(`${API_URL}/maintenance/${vehicleId}`);
-    const data = await res.json();
-    setMaintenance(data);
-  };
-
-  // Add maintenance
-  const addMaintenance = async () => {
-    if (!selectedVehicle) return alert("Select vehicle first");
-
-    await fetch(`${API_URL}/addMaintenance`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+  const addMaintenance = () =>
+    attempt(async () => {
+      if (!selectedVehicle) throw new Error("Select a vehicle first");
+      await api("/addMaintenance", {
         vehicle_id: selectedVehicle._id,
         service_type: serviceType,
         service_date: serviceDate,
         cost,
-      }),
+      });
+      setMaintenance(await api(`/maintenance/${selectedVehicle._id}`));
+      setServiceType("");
+      setServiceDate("");
+      setCost("");
     });
-
-    await fetchMaintenance(selectedVehicle._id);
-
-    setServiceType("");
-    setServiceDate("");
-    setCost("");
-  };
-
-  // Due status
-  const getDueStatus = (date, type) => {
-    const today = new Date();
-    const lastDate = new Date(date);
-
-    let interval = 90;
-    if (type === "Brake Check") interval = 180;
-
-    const nextDate = new Date(lastDate);
-    nextDate.setDate(nextDate.getDate() + interval);
-
-    const diff = (nextDate - today) / (1000 * 60 * 60 * 24);
-
-    if (diff < 0) return "❌ Overdue";
-    if (diff < 7) return "⚠ Due Soon";
-    return "✅ OK";
-  };
-
-  // Health score
-  const calculateHealth = () => {
-    let score = 100;
-
-    maintenance.forEach((m) => {
-      const status = getDueStatus(m.service_date, m.service_type);
-      if (status.includes("Overdue")) score -= 30;
-      else if (status.includes("Due")) score -= 15;
-    });
-
-    return score < 0 ? 0 : score;
-  };
 
   // Chart data
   const chartData = {
@@ -184,13 +154,19 @@ function App() {
         Toggle {darkMode ? "Light" : "Dark"} Mode
       </button>
 
+      {error && (
+        <p role="alert" style={{ background: "#b91c1c", color: "#fff", padding: "10px", borderRadius: "8px" }}>
+          {error}
+        </p>
+      )}
+
       {/* Dashboard */}
       {selectedVehicle && (
         <div style={card}>
           <h2>Dashboard</h2>
           <p>🚘 {selectedVehicle.brand} {selectedVehicle.model}</p>
           <p>📊 Mileage: {selectedVehicle.mileage} km</p>
-          <p><b>❤️ Health: {calculateHealth()}%</b></p>
+          <p><b>❤️ Health: {calculateHealth(maintenance)}%</b></p>
         </div>
       )}
 
@@ -199,8 +175,8 @@ function App() {
         <h2>Add Vehicle</h2>
         <input style={input} placeholder="Brand" value={brand} onChange={(e) => setBrand(e.target.value)} />
         <input style={input} placeholder="Model" value={model} onChange={(e) => setModel(e.target.value)} />
-        <input style={input} placeholder="Year" value={year} onChange={(e) => setYear(e.target.value)} />
-        <input style={input} placeholder="Mileage" value={mileage} onChange={(e) => setMileage(e.target.value)} />
+        <input style={input} type="number" placeholder="Year" value={year} onChange={(e) => setYear(e.target.value)} />
+        <input style={input} type="number" placeholder="Mileage" value={mileage} onChange={(e) => setMileage(e.target.value)} />
         <button style={button} onClick={addVehicle}>Add Vehicle</button>
       </div>
 
@@ -220,7 +196,7 @@ function App() {
                 selectedVehicle?._id === v._id
                   ? "#22c55e"
                   : darkMode ? "#1e293b" : "#e2e8f0",
-              color: "#fff",
+              color: darkMode || selectedVehicle?._id === v._id ? "#fff" : "#000",
             }}
           >
             🚘 {v.brand} {v.model}
@@ -233,7 +209,7 @@ function App() {
         <h2>Add Maintenance</h2>
         <input style={input} placeholder="Service Type" value={serviceType} onChange={(e) => setServiceType(e.target.value)} />
         <input style={input} type="date" value={serviceDate} onChange={(e) => setServiceDate(e.target.value)} />
-        <input style={input} placeholder="Cost" value={cost} onChange={(e) => setCost(e.target.value)} />
+        <input style={input} type="number" placeholder="Cost" value={cost} onChange={(e) => setCost(e.target.value)} />
         <button style={button} onClick={addMaintenance}>Add Service</button>
       </div>
 
