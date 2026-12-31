@@ -7,11 +7,13 @@ A full-stack web application for tracking vehicles and their maintenance history
 - **Frontend:** React
 - **Backend:** Node.js, Express
 - **Database:** MongoDB Atlas (cloud-hosted)
+- **Login:** bcrypt password hashes and JWT tokens
 - **Logging:** Morgan (HTTP request logging)
 - **Containerization:** Docker
 
 ## Features
 
+- Accounts: each person sees only their own vehicles and records
 - Add and view vehicles (brand, model, year, mileage)
 - Log maintenance records per vehicle (service type, date, cost)
 - Request logging via Morgan middleware
@@ -33,7 +35,14 @@ Copy `.env.example` to `.env` inside `backend/` and fill in your own values:
 
     MONGO_URI=your-mongodb-connection-string
     PORT=5000
+    JWT_SECRET=at-least-32-random-characters
     CORS_ORIGIN=https://your-frontend.example   # optional
+
+To make a secret:
+
+    node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+
+Vehicles added before logins existed have no owner and are hidden. To give them to an account, register it, set `CLAIM_VEHICLES_FOR=that_username`, and restart.
 
 Run the backend:
 
@@ -49,6 +58,7 @@ Opens on http://localhost:3000. Set `REACT_APP_API_URL=http://localhost:5000` in
 ### Tests
 
     cd backend && npm test      # API validation and error handling (database calls are mocked)
+    TEST_MONGO_URI=mongodb://127.0.0.1:27017 npm test   # in backend/, also runs the login tests on a real database
     npm test                    # health score and page tests
 
 ### Running with Docker
@@ -62,14 +72,16 @@ Opens on http://localhost:3000. Set `REACT_APP_API_URL=http://localhost:5000` in
 | Method | Endpoint | Description |
 |--------|----------|--------------|
 | GET | `/health` | Uptime and database status (503 if the database is down) |
-| GET | `/vehicles` | List all vehicles |
+| POST | `/register` | Create an account, returns a token |
+| POST | `/login` | Log in, returns a token |
+| GET | `/vehicles` | List your vehicles |
 | POST | `/addVehicle` | Add a new vehicle |
 | GET | `/maintenance/:vehicleId` | Get maintenance records for a vehicle |
 | POST | `/addMaintenance` | Add a maintenance record |
 
-Invalid input returns `400` with a message per field.
+Everything below `/login` needs the header `Authorization: Bearer <token>`. Invalid input returns `400` with a message per field.
 
 ## Known limitations
 
-- There is no login: anyone who can reach the API can read and add records.
+- There is no password reset.
 - Service intervals are fixed (180 days for a brake check, 90 days for everything else).

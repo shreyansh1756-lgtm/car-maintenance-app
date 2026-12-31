@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Line } from "react-chartjs-2";
 import { getDueStatus, calculateHealth } from "./health";
 import {
@@ -13,20 +13,34 @@ ChartJS.register(LineElement, CategoryScale, LinearScale, PointElement);
 
 const API_URL = process.env.REACT_APP_API_URL || "https://car-maintenance-app-ptbt.onrender.com";
 
+const TOKEN_KEY = "token";
+
 // Calls the API and turns error responses into readable messages.
 async function api(path, body) {
-  const res = await fetch(`${API_URL}${path}`, body && {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+  const token = localStorage.getItem(TOKEN_KEY);
+  const res = await fetch(`${API_URL}${path}`, {
+    method: body ? "POST" : "GET",
+    headers: {
+      ...(body && { "Content-Type": "application/json" }),
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
+    body: body && JSON.stringify(body),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.details ? Object.values(data.details).join(". ") : data.error || "Request failed");
+  if (!res.ok) {
+    const error = new Error(data.details ? Object.values(data.details).join(". ") : data.error || "Request failed");
+    error.expired = res.status === 401 && Boolean(token);
+    throw error;
+  }
   return data;
 }
 
 function App() {
   const [error, setError] = useState("");
+  const [loggedIn, setLoggedIn] = useState(() => Boolean(localStorage.getItem(TOKEN_KEY)));
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
@@ -42,19 +56,42 @@ function App() {
 
   const [darkMode, setDarkMode] = useState(true);
 
+  const logOut = useCallback(() => {
+    localStorage.removeItem(TOKEN_KEY);
+    setLoggedIn(false);
+    setVehicles([]);
+    setSelectedVehicle(null);
+    setMaintenance([]);
+  }, []);
+
+  const showError = useCallback(
+    (e) => {
+      if (e.expired) logOut();
+      setError(e.message);
+    },
+    [logOut]
+  );
+
   // Run an action and show any problem on the page
   const attempt = async (action) => {
     setError("");
     try {
       await action();
     } catch (e) {
-      setError(e.message);
+      showError(e);
     }
   };
 
   useEffect(() => {
-    api("/vehicles").then(setVehicles).catch((e) => setError(e.message));
-  }, []);
+    if (!loggedIn) return undefined;
+    let current = true;
+    api("/vehicles")
+      .then((data) => current && setVehicles(data))
+      .catch((e) => current && showError(e));
+    return () => {
+      current = false;
+    };
+  }, [loggedIn, showError]);
 
   // Load maintenance when the vehicle changes; ignore a slow reply for a vehicle no longer selected
   useEffect(() => {
@@ -63,11 +100,28 @@ function App() {
     setMaintenance([]);
     api(`/maintenance/${selectedVehicle._id}`)
       .then((data) => current && setMaintenance(data))
-      .catch((e) => current && setError(e.message));
+      .catch((e) => current && showError(e));
     return () => {
       current = false;
     };
-  }, [selectedVehicle]);
+  }, [selectedVehicle, showError]);
+
+  // The form has two buttons: "Log in" and "Create account"
+  const logIn = (event) => {
+    event.preventDefault();
+    const path = event.nativeEvent.submitter?.value === "register" ? "/register" : "/login";
+    return attempt(async () => {
+      setBusy(true);
+      try {
+        const { token } = await api(path, { username, password });
+        localStorage.setItem(TOKEN_KEY, token);
+        setPassword("");
+        setLoggedIn(true);
+      } finally {
+        setBusy(false);
+      }
+    });
+  };
 
   const addVehicle = () =>
     attempt(async () => {
@@ -120,6 +174,7 @@ function App() {
 
   const input = {
     width: "100%",
+    boxSizing: "border-box",
     padding: "10px",
     margin: "6px 0",
     borderRadius: "8px",
@@ -153,6 +208,9 @@ function App() {
       <button onClick={() => setDarkMode(!darkMode)} style={button}>
         Toggle {darkMode ? "Light" : "Dark"} Mode
       </button>
+      {loggedIn && (
+        <button onClick={logOut} style={{ ...button, marginLeft: "8px" }}>Log out</button>
+      )}
 
       {error && (
         <p role="alert" style={{ background: "#b91c1c", color: "#fff", padding: "10px", borderRadius: "8px" }}>
@@ -160,6 +218,24 @@ function App() {
         </p>
       )}
 
+      {!loggedIn && (
+        <form style={{ ...card, maxWidth: "420px", margin: "20px auto" }} onSubmit={logIn}>
+          <h2>Log in</h2>
+          <label>
+            Username
+            <input style={input} value={username} autoComplete="username" required onChange={(e) => setUsername(e.target.value)} />
+          </label>
+          <label>
+            Password
+            <input style={input} type="password" value={password} autoComplete="current-password" required onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <button style={button} type="submit" value="login" disabled={busy}>Log in</button>
+          <button style={{ ...button, marginLeft: "8px" }} type="submit" value="register" disabled={busy}>Create account</button>
+          {busy && <p role="status">One moment. The free server can take a minute to wake up.</p>}
+        </form>
+      )}
+
+      {loggedIn && <>
       {/* Dashboard */}
       {selectedVehicle && (
         <div style={card}>
@@ -230,6 +306,7 @@ function App() {
           </div>
         ))}
       </div>
+      </>}
     </div>
   );
 }

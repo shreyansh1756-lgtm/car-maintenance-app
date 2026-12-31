@@ -17,9 +17,42 @@ test("brake checks last longer than other services", () => {
   expect(getDueStatus("2026-09-01", "brake check", today)).toContain("OK");
 });
 
+beforeEach(() => localStorage.clear());
+
+test("shows only the login form when logged out", () => {
+  global.fetch = jest.fn();
+  render(<App />);
+  expect(screen.getByLabelText("Username")).toBeInTheDocument();
+  expect(screen.queryByText("Select Vehicle")).not.toBeInTheDocument();
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test("logs in, then loads vehicles with the token", async () => {
+  global.fetch = jest.fn(async (url) => ({
+    ok: true,
+    json: async () => (url.endsWith("/login") ? { token: "abc" } : [{ _id: "1", brand: "Honda", model: "City" }]),
+  }));
+  render(<App />);
+  fireEvent.change(screen.getByLabelText("Username"), { target: { value: "asha" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse" } });
+  fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+  expect(await screen.findByText(/Honda City/)).toBeInTheDocument();
+  expect(global.fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer abc");
+});
+
+test("an expired login returns to the form", async () => {
+  localStorage.setItem("token", "old");
+  global.fetch = jest.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: "Please log in" }) }));
+  render(<App />);
+  expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Please log in");
+  expect(localStorage.getItem("token")).toBeNull();
+});
+
 test("lists vehicles and shows the server's message when adding fails", async () => {
+  localStorage.setItem("token", "abc");
   global.fetch = jest.fn(async (url, options) =>
-    options
+    options.method === "POST"
       ? { ok: false, json: async () => ({ error: "Validation failed", details: { year: "Year is required" } }) }
       : { ok: true, json: async () => [{ _id: "1", brand: "Honda", model: "City", mileage: 10 }] }
   );

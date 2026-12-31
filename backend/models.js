@@ -2,7 +2,13 @@ const mongoose = require("mongoose");
 
 const text = (label) => ({ type: String, trim: true, maxlength: 60, required: [true, `${label} is required`] });
 
+const userSchema = new mongoose.Schema({
+  username: { type: String, required: true, unique: true },
+  passwordHash: { type: String, required: true },
+});
+
 const vehicleSchema = new mongoose.Schema({
+  owner: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
   brand: text("Brand"),
   model: text("Model"),
   year: {
@@ -33,6 +39,7 @@ const maintenanceSchema = new mongoose.Schema({
 });
 
 module.exports = {
+  User: mongoose.model("User", userSchema),
   Vehicle: mongoose.model("Vehicle", vehicleSchema),
   Maintenance: mongoose.model("Maintenance", maintenanceSchema),
 };

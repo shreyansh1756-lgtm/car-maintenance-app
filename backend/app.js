@@ -2,9 +2,13 @@ const express = require("express");
 const cors = require("cors");
 const morgan = require("morgan");
 const mongoose = require("mongoose");
+const { authRoutes, requireLogin } = require("./auth");
 const { Vehicle, Maintenance } = require("./models");
 
 const app = express();
+
+// Render puts one proxy in front of the app. The login limiter needs the visitor's real address.
+app.set("trust proxy", 1);
 
 // CORS_ORIGIN is a comma-separated list of allowed sites. Unset = allow all (local development).
 const origins = (process.env.CORS_ORIGIN || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -23,26 +27,31 @@ app.get("/health", (req, res) => {
   });
 });
 
-app.get("/vehicles", async (req, res) => {
-  res.json(await Vehicle.find());
+app.use(authRoutes());
+
+// Everything below needs a login.
+app.get("/vehicles", requireLogin, async (req, res) => {
+  res.json(await Vehicle.find({ owner: req.userId }, "-owner"));
 });
 
-app.post("/addVehicle", async (req, res) => {
+app.post("/addVehicle", requireLogin, async (req, res) => {
   const { brand, model, year, mileage } = req.body || {};
-  res.status(201).json(await Vehicle.create({ brand, model, year, mileage }));
+  res.status(201).json(await Vehicle.create({ owner: req.userId, brand, model, year, mileage }));
 });
 
-app.get("/maintenance/:vehicleId", async (req, res) => {
+app.get("/maintenance/:vehicleId", requireLogin, async (req, res) => {
   const { vehicleId } = req.params;
   if (!mongoose.isValidObjectId(vehicleId)) return res.status(400).json({ error: "Invalid vehicle id" });
+  // Someone else's vehicle looks the same as one that does not exist.
+  if (!(await Vehicle.exists({ _id: vehicleId, owner: req.userId }))) return res.status(404).json({ error: "Vehicle not found" });
   res.json(await Maintenance.find({ vehicle_id: vehicleId }).sort({ service_date: 1 }));
 });
 
-app.post("/addMaintenance", async (req, res) => {
+app.post("/addMaintenance", requireLogin, async (req, res) => {
   const { vehicle_id, service_type, service_date, cost } = req.body || {};
   const record = new Maintenance({ vehicle_id, service_type, service_date, cost });
   await record.validate();
-  if (!(await Vehicle.exists({ _id: vehicle_id }))) return res.status(404).json({ error: "Vehicle not found" });
+  if (!(await Vehicle.exists({ _id: record.vehicle_id, owner: req.userId }))) return res.status(404).json({ error: "Vehicle not found" });
   res.status(201).json(await record.save());
 });
 
