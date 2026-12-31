@@ -13,6 +13,7 @@ A full-stack web application for tracking vehicles and their maintenance history
 
 ## Features
 
+- Demo mode: sample cars without an account, private to each visitor and deleted after about a day
 - Accounts: each person sees only their own vehicles and records
 - Add and view vehicles (brand, model, year, mileage)
 - Log maintenance records per vehicle (service type, date, cost)
@@ -74,12 +75,13 @@ Opens on http://localhost:3000. Set `REACT_APP_API_URL=http://localhost:5000` in
 | GET | `/health` | Uptime and database status (503 if the database is down) |
 | POST | `/register` | Create an account, returns a token |
 | POST | `/login` | Log in, returns a token |
+| POST | `/demo` | Start a demo with sample cars, returns a token |
 | GET | `/vehicles` | List your vehicles |
 | POST | `/addVehicle` | Add a new vehicle |
 | GET | `/maintenance/:vehicleId` | Get maintenance records for a vehicle |
 | POST | `/addMaintenance` | Add a maintenance record |
 
-Everything below `/login` needs the header `Authorization: Bearer <token>`. Invalid input returns `400` with a message per field.
+Everything below `/demo` needs the header `Authorization: Bearer <token>`. Invalid input returns `400` with a message per field.
 
 ## Known limitations
 

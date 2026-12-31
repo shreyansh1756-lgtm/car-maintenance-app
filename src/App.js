@@ -123,6 +123,18 @@ function App() {
     });
   };
 
+  const startDemo = () =>
+    attempt(async () => {
+      setBusy(true);
+      try {
+        const { token } = await api("/demo", {});
+        localStorage.setItem(TOKEN_KEY, token);
+        setLoggedIn(true);
+      } finally {
+        setBusy(false);
+      }
+    });
+
   const addVehicle = () =>
     attempt(async () => {
       await api("/addVehicle", { brand, model, year, mileage });
@@ -220,6 +232,8 @@ function App() {
 
       {!loggedIn && (
         <form style={{ ...card, maxWidth: "420px", margin: "20px auto" }} onSubmit={logIn}>
+          <p style={{ marginTop: 0 }}>Just looking? Open the app with sample cars, no account needed.</p>
+          <button style={{ ...button, width: "100%", marginTop: 0 }} type="button" onClick={startDemo} disabled={busy}>Try the demo</button>
           <h2>Log in</h2>
           <label>
             Username

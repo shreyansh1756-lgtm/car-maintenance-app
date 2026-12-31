@@ -8,14 +8,22 @@ const MIN_SECRET_LENGTH = 32;
 const secret = () => process.env.JWT_SECRET || "";
 const hasStrongSecret = () => secret().length >= MIN_SECRET_LENGTH;
 
+const DEMO_HOURS = 24;
+
 const createToken = (userId) =>
   jwt.sign({}, secret(), { subject: String(userId), expiresIn: "7d", algorithm: "HS256" });
+
+const createDemoToken = (userId) =>
+  jwt.sign({ demo: true }, secret(), { subject: String(userId), expiresIn: `${DEMO_HOURS}h`, algorithm: "HS256" });
 
 function requireLogin(req, res, next) {
   const [scheme, token] = (req.get("Authorization") || "").split(" ");
   try {
     if (scheme !== "Bearer") throw new Error("No token");
-    req.userId = jwt.verify(token, secret(), { algorithms: ["HS256"] }).sub;
+    const payload = jwt.verify(token, secret(), { algorithms: ["HS256"] });
+    req.userId = payload.sub;
+    // Whatever a demo visitor adds is deleted along with the demo.
+    req.expiresAt = payload.demo ? new Date(payload.exp * 1000) : undefined;
   } catch {
     return res.status(401).json({ error: "Please log in" });
   }
@@ -71,4 +79,4 @@ function authRoutes({ limit = 20 } = {}) {
   return router;
 }
 
-module.exports = { authRoutes, createToken, hasStrongSecret, requireLogin, MIN_SECRET_LENGTH };
+module.exports = { authRoutes, createToken, createDemoToken, DEMO_HOURS, hasStrongSecret, requireLogin, MIN_SECRET_LENGTH };

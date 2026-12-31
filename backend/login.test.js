@@ -9,7 +9,7 @@ const mongoose = require("mongoose");
 const app = require("./app");
 const { authRoutes } = require("./auth");
 const { claimOldVehicles } = require("./claim");
-const { User, Vehicle } = require("./models");
+const { User, Vehicle, Maintenance } = require("./models");
 
 const PASSWORD = "correct horse";
 const CAR = { brand: "Maruti", model: "Swift", year: 2020, mileage: 30000 };
@@ -20,7 +20,7 @@ describe("login", { skip: !process.env.TEST_MONGO_URI && "TEST_MONGO_URI is not 
   before(async () => {
     // The random name keeps these tests away from any real database.
     await mongoose.connect(process.env.TEST_MONGO_URI, { dbName: `car_test_${process.pid}_${Date.now()}` });
-    await User.init();
+    await Promise.all([User.init(), Vehicle.init(), Maintenance.init()]);
     await new Promise((ok) => { server = app.listen(0, ok); });
     base = `http://127.0.0.1:${server.address().port}`;
   });
@@ -93,6 +93,31 @@ describe("login", { skip: !process.env.TEST_MONGO_URI && "TEST_MONGO_URI is not 
     const url = `http://127.0.0.1:${strict.address().port}`;
     const guess = async () => (await call("/login", { username: "asha", password: "guess guess" }, null, url)).status;
     assert.deepEqual([await guess(), await guess(), await guess()], [401, 401, 429]);
+  });
+
+  test("each demo is private and expires, real data does not", async () => {
+    const [one, two] = [(await call("/demo", {})).body.token, (await call("/demo", {})).body.token];
+    const cars = (await call("/vehicles", null, one)).body;
+    assert.equal(cars.length, 2);
+    assert.equal((await call(`/maintenance/${cars[0]._id}`, null, one)).body.length, 3);
+    assert.equal((await call(`/maintenance/${cars[0]._id}`, null, two)).status, 404);
+
+    const added = (await call("/addVehicle", CAR, one)).body;
+    const service = { service_type: "Oil Change", service_date: "2026-12-01", cost: 1500 };
+    await call("/addMaintenance", { ...service, vehicle_id: added._id }, one);
+    assert.equal((await call("/vehicles", null, two)).body.length, 2);
+    assert.equal(await Vehicle.countDocuments({ expiresAt: { $exists: false } }), 0);
+    assert.equal(await Maintenance.countDocuments({ expiresAt: { $exists: false } }), 0);
+
+    const asha = await signUp("asha");
+    const real = (await call("/addVehicle", CAR, asha)).body;
+    await call("/addMaintenance", { ...service, vehicle_id: real._id }, asha);
+    assert.equal(await Vehicle.countDocuments({ expiresAt: { $exists: false } }), 1);
+    assert.equal(await Maintenance.countDocuments({ expiresAt: { $exists: false } }), 1);
+    for (const model of [Vehicle, Maintenance]) {
+      const index = (await model.collection.indexes()).find((i) => i.key.expiresAt);
+      assert.equal(index.expireAfterSeconds, 0);
+    }
   });
 
   test("old vehicles go to one account, once", async () => {

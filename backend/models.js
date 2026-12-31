@@ -2,12 +2,16 @@ const mongoose = require("mongoose");
 
 const text = (label) => ({ type: String, trim: true, maxlength: 60, required: [true, `${label} is required`] });
 
+// Only demo data has this. MongoDB removes a document once the time passes; without it, it stays.
+const expiresAt = { type: Date, expires: 0 };
+
 const userSchema = new mongoose.Schema({
   username: { type: String, required: true, unique: true },
   passwordHash: { type: String, required: true },
 });
 
 const vehicleSchema = new mongoose.Schema({
+  expiresAt,
   owner: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
   brand: text("Brand"),
   model: text("Model"),
@@ -21,6 +25,7 @@ const vehicleSchema = new mongoose.Schema({
 });
 
 const maintenanceSchema = new mongoose.Schema({
+  expiresAt,
   vehicle_id: {
     type: String,
     required: [true, "Vehicle is required"],

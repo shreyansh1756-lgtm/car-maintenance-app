@@ -40,6 +40,17 @@ test("logs in, then loads vehicles with the token", async () => {
   expect(global.fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer abc");
 });
 
+test("the demo opens without an account", async () => {
+  global.fetch = jest.fn(async (url) => ({
+    ok: true,
+    json: async () => (url.endsWith("/demo") ? { token: "demo" } : [{ _id: "1", brand: "Honda", model: "City" }]),
+  }));
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "Try the demo" }));
+  expect(await screen.findByText(/Honda City/)).toBeInTheDocument();
+  expect(global.fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer demo");
+});
+
 test("an expired login returns to the form", async () => {
   localStorage.setItem("token", "old");
   global.fetch = jest.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: "Please log in" }) }));
